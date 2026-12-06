@@ -3,10 +3,12 @@
 Uso:  python3 gen.py posts.json carpeta_salida
 posts.json: lista de objetos {"id", "mood", "hook", "quote", "caption"}
 mood: "calido" | "noche" | "rosa" | "aurora" | "esperanza"
-Cada post genera <id>.mp4 (1080x1920, 10 s, 30 fps, musica original).
+Cada post genera <id>.mp4 (1080x1920, 10 s, 30 fps, musica original con ritmo: ver musica.py).
 """
 import json, os, random, subprocess, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import musica
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, FPS, DUR = 1080, 1920, 30, 10
@@ -142,16 +144,8 @@ def make(post, outdir, seed):
     p.stdin.close()
     assert p.wait() == 0
 
-    parts = []
-    for ci, ch in enumerate(CHORDS[m["music"]]):
-        st = ci * 2.5
-        for f in ch:
-            parts.append(f"between(t,{st},{st+3.2})*0.12*sin(2*PI*{f}*t)*exp(-0.9*(t-{st}))")
-            parts.append(f"between(t,{st},{st+3.2})*0.04*sin(2*PI*{f*2}*t)*exp(-1.6*(t-{st}))")
     aud = os.path.join(outdir, post["id"] + ".m4a")
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"aevalsrc='{'+'.join(parts)}':s=44100:d={DUR}",
-                    "-af", f"aecho=0.8:0.7:120|260:0.35|0.2,lowpass=f=3500,afade=t=in:d=0.3,afade=t=out:st={DUR-1.2}:d=1.2,volume=2.2",
-                    "-c:a", "aac", "-b:a", "160k", aud], check=True)
+    musica.render(m["music"], DUR, aud)
     final = os.path.join(outdir, post["id"] + ".mp4")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-i", aud, "-map", "0:v", "-map", "1:a",
                     "-c", "copy", "-shortest", "-movflags", "+faststart", final + ".part.mp4"], check=True)
