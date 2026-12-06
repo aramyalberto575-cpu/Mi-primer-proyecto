@@ -13,3 +13,9 @@ un gancho corto en la caja blanca (usar `|` para el salto de línea), caption co
 8 hashtags (#frases, 5 del tema, #parati, #fyp), sin menciones.
 Moods: calido, esperanza (positivos, música mayor); rosa, noche, aurora (emotivos, música menor).
 Mediodía = emociones ligeras/positivas; noche = emociones intensas.
+
+## Carruseles (Metricool)
+- `generador/carrusel.py`: 3 imágenes por publicación (gancho grande + "Desliza >>", frase, CONSEJO + "Guárdalo para cuando lo necesites").
+  Uso: `python3 generador/carrusel.py lotes/carruseles-NN.json imagenes`
+- Se programan en Metricool con `autoAddMusic: true` (TikTok pone un audio en tendencia), uno cada 2 días a las 18:00.
+- Metricool gratis: máximo 20 publicaciones publicadas por mes; usar como mucho 15 carruseles al mes.
