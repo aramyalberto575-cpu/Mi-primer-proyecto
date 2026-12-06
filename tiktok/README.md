@@ -2,7 +2,7 @@
 
 Nicho: frases y consejos sobre todas las emociones (amor, desamor, odio, alegría, agradecimiento, etc.).
 
-- `generador/gen.py`: crea los videos (10 s, 1080x1920, gancho arriba, frase con fondo no sólido, música original con ritmo, no suave).
+- `generador/gen.py`: crea los videos (10 s, 1080x1920, gancho arriba, frase con fondo no sólido, música original épica: cuerdas + silencio + boom grave, ver generador/musica.py).
   Uso: `python3 generador/gen.py lotes/lote-NN.json videos`
 - `lotes/`: cada lote son 10 publicaciones (2 al día, 12:30 p. m. y 8:30 p. m., hora de Nueva York).
 - `videos/`: los MP4 que Buffer descarga desde

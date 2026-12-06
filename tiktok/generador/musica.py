@@ -1,64 +1,75 @@
-"""Música original con ritmo para los videos (beat emotivo tipo trap/pop, no suave).
+"""Música original estilo épico/cinemático (referencia: cuentas de frases estoicas).
 
-estilo "menor": 88 BPM, piano menor + 808 + trap hats (emociones intensas).
-estilo "mayor": 104 BPM, acordes mayores + bombo four-on-the-floor ligero (emociones positivas).
+Estructura (10 s):
+  0.0–5.5 s  cuerdas frotadas (ensemble + chelo) con melodía dramática y bajo sostenido
+  5.5–5.75 s riser corto y silencio de tensión
+  5.75 s     BOOM: impacto grave (sub 808 en barrido) + golpe de ruido + cola con reverb
+  5.75–10 s  sub sostenido y cuerdas graves que crecen hasta el final
+estilo "menor": Re menor (emociones intensas). estilo "mayor": Re mayor (emociones positivas).
 """
 import subprocess
 import numpy as np
-from scipy.signal import butter, lfilter
+from scipy.signal import butter, lfilter, fftconvolve
 
 SR = 44100
 
 
-def _hp(x, f):
-    b, a = butter(2, f / (SR / 2), "high"); return lfilter(b, a, x)
+def _lp(x, f, o=2):
+    b, a = butter(o, f / (SR / 2), "low"); return lfilter(b, a, x)
 
 
-def _lp(x, f):
-    b, a = butter(2, f / (SR / 2), "low"); return lfilter(b, a, x)
+def _hp(x, f, o=2):
+    b, a = butter(o, f / (SR / 2), "high"); return lfilter(b, a, x)
 
 
-def _bp(x, lo, hi):
-    b, a = butter(2, [lo / (SR / 2), hi / (SR / 2)], "band"); return lfilter(b, a, x)
+def hz(note):
+    names = {"C": -9, "C#": -8, "D": -7, "D#": -6, "E": -5, "F": -4, "F#": -3, "G": -2, "G#": -1, "A": 0, "A#": 1, "B": 2}
+    n, o = note[:-1], int(note[-1])
+    return 440.0 * 2 ** ((names[n] + 12 * (o - 4)) / 12)
 
 
-def _env(n, decay):
-    return np.exp(-np.arange(n) / SR * decay)
+def bowed(freq, dur, amp=1.0, attack=0.18, release=0.35, bright=2600, seed=0):
+    """Cuerda frotada: 3 voces sierra desafinadas, vibrato, ataque lento."""
+    n = int(SR * (dur + release)); t = np.arange(n) / SR
+    rng = np.random.default_rng(seed)
+    out = np.zeros(n)
+    for det in (-0.004, 0.0, 0.0045):
+        vib = 1 + 0.0035 * np.sin(2 * np.pi * (5.2 + rng.uniform(-0.3, 0.3)) * t + rng.uniform(0, 6)) * np.minimum(t / 0.4, 1)
+        ph = 2 * np.pi * np.cumsum(freq * (1 + det) * vib) / SR
+        out += sum(np.sin(k * ph) / k for k in range(1, 16))
+    env = np.minimum(t / attack, 1) * np.where(t < dur, 1.0, np.exp(-(t - dur) / (release / 3)))
+    bow = 1 + 0.08 * rng.normal(0, 1, n)  # textura del arco
+    return _lp(out * env * bow, bright) * amp * 0.08
 
 
-def kick(n=int(SR * 0.45)):
-    t = np.arange(n) / SR
-    f = 45 + 110 * np.exp(-t * 28)
-    ph = 2 * np.pi * np.cumsum(f) / SR
-    click = np.random.default_rng(1).normal(0, 1, n) * np.exp(-t * 300) * 0.3
-    return (np.sin(ph) * np.exp(-t * 7) + _hp(click, 2000)) * 0.95
+def sub(freq, dur, amp=1.0):
+    n = int(SR * dur); t = np.arange(n) / SR
+    s = np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)
+    return np.tanh(s * 1.5) * np.minimum(t / 0.05, 1) * amp
 
 
-def clap(n=int(SR * 0.3), seed=2):
-    r = np.random.default_rng(seed).normal(0, 1, n)
-    t = np.arange(n) / SR
-    e = np.exp(-t * 22) + 0.6 * np.exp(-np.maximum(t - 0.012, 0) * 30) * (t > 0.012)
-    return _bp(r, 900, 5000) * e * 0.55
+def boom(dur=3.2, base=36.7):
+    n = int(SR * dur); t = np.arange(n) / SR
+    f = base + 95 * np.exp(-t * 9)
+    body = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 1.1)
+    body = np.tanh(body * 3.0) * 0.9
+    noise = np.random.default_rng(7).normal(0, 1, n)
+    hit = _lp(noise, 5000) * np.exp(-t * 14) * 0.55 + _lp(noise, 900) * np.exp(-t * 4) * 0.35
+    return body + hit
 
 
-def hat(n=int(SR * 0.06), seed=3, open_=False):
-    r = np.random.default_rng(seed).normal(0, 1, n if not open_ else int(SR * 0.25))
-    t = np.arange(len(r)) / SR
-    return _hp(r, 7000) * np.exp(-t * (60 if not open_ else 14)) * 0.22
+def riser(dur=0.32):
+    n = int(SR * dur); t = np.arange(n) / SR
+    r = _hp(np.random.default_rng(11).normal(0, 1, n), 1500) * (t / dur) ** 2 * 0.25
+    return r
 
 
-def piano(freq, n, vel=1.0):
-    t = np.arange(n) / SR
-    s = sum((0.6 ** k) * np.sin(2 * np.pi * freq * (k + 1) * t + k) for k in range(5))
-    att = np.minimum(t / 0.005, 1)
-    return s * att * np.exp(-t * 2.2) * 0.12 * vel
-
-
-def bass808(freq, n):
-    t = np.arange(n) / SR
-    s = np.sin(2 * np.pi * freq * t) + 0.25 * np.sin(2 * np.pi * freq * 2 * t)
-    s = np.tanh(s * 1.8)
-    return s * np.minimum(t / 0.01, 1) * np.exp(-t * 1.6) * 0.42
+def reverb(x, secs=2.2, mix=0.3, seed=5):
+    n = int(SR * secs); t = np.arange(n) / SR
+    ir = np.random.default_rng(seed).normal(0, 1, n) * np.exp(-t * 3.2)
+    ir = _lp(ir, 6000); ir /= np.sqrt((ir ** 2).sum())
+    wet = fftconvolve(x, ir)[: len(x)]
+    return x * (1 - mix) + wet * mix * 2.2
 
 
 def place(buf, clip, start):
@@ -67,63 +78,60 @@ def place(buf, clip, start):
     j = min(len(buf), i + len(clip)); buf[i:j] += clip[: j - i]
 
 
-PROG = {
-    "menor": [(220.0, [220.0, 261.63, 329.63]), (174.61, [174.61, 220.0, 261.63]),
-              (130.81, [261.63, 329.63, 392.0]), (196.0, [196.0, 246.94, 293.66])],
-    "mayor": [(130.81, [261.63, 329.63, 392.0]), (196.0, [196.0, 246.94, 293.66]),
-              (220.0, [220.0, 261.63, 329.63]), (174.61, [174.61, 220.0, 261.63])],
+# (inicio, duración, nota melodía, bajo, acorde interior)
+SCORE = {
+    "menor": [
+        (0.00, 0.75, "A4", "D3", ["F3", "A3"]), (0.75, 0.75, "F4", "D3", ["F3", "A3"]),
+        (1.50, 0.75, "G4", "A#2", ["D3", "F3"]), (2.25, 0.75, "F4", "A#2", ["D3", "F3"]),
+        (3.00, 0.75, "A#4", "G2", ["D3", "G3"]), (3.75, 0.75, "A4", "G2", ["D3", "G3"]),
+        (4.50, 0.60, "E4", "A2", ["C#3", "E3"]), (5.10, 0.42, "C#5", "A2", ["C#3", "E3"]),
+    ],
+    "mayor": [
+        (0.00, 0.75, "A4", "D3", ["F#3", "A3"]), (0.75, 0.75, "F#4", "D3", ["F#3", "A3"]),
+        (1.50, 0.75, "G4", "B2", ["D3", "F#3"]), (2.25, 0.75, "F#4", "B2", ["D3", "F#3"]),
+        (3.00, 0.75, "B4", "G2", ["D3", "G3"]), (3.75, 0.75, "A4", "G2", ["D3", "G3"]),
+        (4.50, 0.60, "E4", "A2", ["C#3", "E3"]), (5.10, 0.42, "C#5", "A2", ["C#3", "E3"]),
+    ],
 }
+AFTER = {"menor": ["D2", "A2", "D3", "F3"], "mayor": ["D2", "A2", "D3", "F#3"]}
+BOOM_T = 5.75
 
 
 def render(style, dur, path):
-    bpm = 88 if style == "menor" else 104
-    beat = 60 / bpm
     n = int(SR * dur)
-    drums = np.zeros(n); keys = np.zeros(n); low = np.zeros(n)
-    bars = int(dur / (beat * 4)) + 2
-    K, C = kick(), clap()
-    for b in range(bars):
-        t0 = b * beat * 4
-        root, chord = PROG[style][b % 4]
-        # acordes: golpe al inicio y arpegio en corcheas
-        for f in chord:
-            place(keys, piano(f, int(SR * beat * 4)), t0)
-        arp = chord + [chord[1] * 2]
-        for s in range(8):
-            place(keys, piano(arp[s % 4] * 2, int(SR * beat), 0.55), t0 + s * beat / 2)
-        # 808 / bajo
-        place(low, bass808(root / 2, int(SR * beat * 2.5)), t0)
-        place(low, bass808(root / 2, int(SR * beat * 1.5)), t0 + beat * 2.5)
-        if style == "menor":
-            for k in (0, 1.75, 2.5): place(drums, K, t0 + k * beat)
-            for k in (1, 3): place(drums, C, t0 + k * beat)
-            steps = 16 if b % 2 else 8
-            for s in range(steps):
-                place(drums, hat(seed=s), t0 + s * beat * 4 / steps * (1 if steps == 8 else 1))
-            if b % 2:  # roll de hats al final del compás
-                for s in range(6): place(drums, hat(seed=40 + s) * 0.8, t0 + 3.5 * beat + s * beat / 12)
-        else:
-            for k in range(4): place(drums, K * 0.85, t0 + k * beat)
-            for k in (1, 3): place(drums, C, t0 + k * beat)
-            for k in range(4): place(drums, hat(seed=k, open_=True) * 0.7, t0 + k * beat + beat / 2)
-    keys = _lp(keys, 6000)
-    # pequeño "drop": el ritmo entra fuerte desde 0.25 s con un riser corto antes
-    riser = np.random.default_rng(9).normal(0, 1, int(SR * 0.25))
-    riser = _bp(riser, 2000, 9000) * np.linspace(0, 0.25, len(riser))
-    mix = keys * 1.0 + low * 1.0 + drums * 1.05
-    mix[: int(SR * 0.25)] *= 0.25
-    place(mix, riser, 0)
-    # eco ligero solo en el piano
-    echo = np.zeros(n); d = int(SR * beat * 0.75)
-    echo[d:] = keys[:-d] * 0.25
-    mix += echo
-    mix = np.tanh(mix * 1.4)
-    fade = int(SR * 0.8)
-    mix[-fade:] *= np.linspace(1, 0, fade)
-    mix = mix / (np.abs(mix).max() + 1e-9) * 0.89
+    strings = np.zeros(n); low = np.zeros(n); fx = np.zeros(n)
+    for i, (st, d, mel, bass, inner) in enumerate(SCORE[style]):
+        place(strings, bowed(hz(mel), d, 1.0, attack=0.12, release=0.25, bright=3200, seed=i), st)
+        place(strings, bowed(hz(mel) / 2, d, 0.45, attack=0.15, release=0.25, bright=2200, seed=20 + i), st)
+        for k, nt in enumerate(inner):
+            place(strings, bowed(hz(nt), d, 0.55, attack=0.2, release=0.3, bright=2000, seed=40 + i * 3 + k), st)
+        place(low, bowed(hz(bass), d, 0.9, attack=0.2, release=0.3, bright=900, seed=80 + i), st)
+    # corte a silencio antes del boom
+    cut = int(SR * (BOOM_T - 0.22)); ramp = int(SR * 0.05)
+    for buf in (strings, low):
+        buf[cut:cut + ramp] *= np.linspace(1, 0, ramp); buf[cut + ramp:int(SR * BOOM_T)] = 0
+    place(fx, riser(), BOOM_T - 0.58)
+    place(fx, boom(dur - BOOM_T + 0.1), BOOM_T)
+    # después del boom: sub sostenido + cuerdas graves que crecen
+    rest = dur - BOOM_T - 0.15
+    place(low, sub(hz("D1") * 1.0, rest, 0.32), BOOM_T + 0.15)
+    for k, nt in enumerate(AFTER[style]):
+        place(strings, bowed(hz(nt), rest - 0.3, 0.6 if k else 0.9, attack=1.4, release=0.3,
+                             bright=1800, seed=120 + k), BOOM_T + 0.35)
+    pre = reverb(_hp(strings, 70), 2.4, 0.38) + reverb(_hp(low, 45), 1.5, 0.2) * 0.9
+    # silencio limpio de tensión justo antes del boom (como en la referencia)
+    g0, g1 = int(SR * (BOOM_T - 0.24)), int(SR * BOOM_T)
+    gate = np.ones(n); gate[g0:g0 + int(SR * 0.04)] = np.linspace(1, 0, int(SR * 0.04)); gate[g0 + int(SR * 0.04):g1] = 0
+    post = np.zeros(n); post[g1:] = 1
+    pre = pre * gate + pre * post
+    mix = pre + reverb(fx, 2.8, 0.25) * 1.15 * np.where(np.arange(n) < g0, 1, 0) + reverb(fx, 2.8, 0.25) * 1.15 * post
+    mix = np.tanh(mix * 1.6)
+    fade = int(SR * 0.9); mix[-fade:] *= np.linspace(1, 0, fade) ** 1.5
+    mix = mix / (np.abs(mix).max() + 1e-9) * 0.92
     pcm = (mix * 32767).astype("<i2").tobytes()
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-",
-                    "-ac", "2", "-c:a", "aac", "-b:a", "192k", path], input=pcm, check=True)
+                    "-af", "loudnorm=I=-13:TP=-1:LRA=9", "-ar", str(SR), "-ac", "2", "-c:a", "aac", "-b:a", "192k", path],
+                   input=pcm, check=True)
 
 
 if __name__ == "__main__":
